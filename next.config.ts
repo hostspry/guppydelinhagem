@@ -197,6 +197,26 @@ const nextConfig: NextConfig = {
           },
         ],
       },
+      // Página nenhuma (HTML e o RSC da navegação) fica no cache da Cloudflare
+      // nem do navegador. Estática, o Next manda s-maxage de 1 ano e a borda
+      // guardava a cópia. Depois de um deploy essa cópia pede chunks de JS que o
+      // build novo não tem mais (404) e a página cai no "Essa página não
+      // carregou": foi o que derrubou /frete em 29/11, com uma cópia de 6 dias.
+      // O carrinho já tinha passado por isso (ver carrinho/layout.tsx); esta
+      // regra cobre todas as páginas, inclusive as que forem criadas depois.
+      // O Next continua servindo o HTML pré-renderizado da memória dele (ele não
+      // sobrescreve um Cache-Control vindo daqui). Ficam de fora /_next (chunks
+      // com hash no nome, imutáveis), /api e arquivos com extensão (imagens,
+      // robots.txt, sitemap.xml), que seguem com o cache de sempre.
+      {
+        source: "/((?!_next/|api/|.*[.][^/]+$).*)",
+        headers: [
+          {
+            key: "Cache-Control",
+            value: "private, no-cache, no-store, max-age=0, must-revalidate",
+          },
+        ],
+      },
     ];
   },
 };
