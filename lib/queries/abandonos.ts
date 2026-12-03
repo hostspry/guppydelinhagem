@@ -9,6 +9,8 @@ import type { Prisma } from "../generated/prisma/client";
  * disso a pessoa ainda pode estar digitando o endereço ou pagando o Pix.
  */
 const ESPERA_MS = 15 * 60 * 1000;
+// Depois de um mês a pessoa já comprou em outro lugar ou esqueceu: não vale o contato.
+const VALIDADE_MS = 30 * 24 * 60 * 60 * 1000;
 
 export type ItemAbandono = {
   produtoId: string;
@@ -33,7 +35,10 @@ function filtroAbertos(): Prisma.LeadCheckoutWhereInput {
   return {
     convertido: false,
     dispensadoEm: null,
-    atualizadoEm: { lte: new Date(Date.now() - ESPERA_MS) },
+    atualizadoEm: {
+      lte: new Date(Date.now() - ESPERA_MS),
+      gte: new Date(Date.now() - VALIDADE_MS),
+    },
   };
 }
 
