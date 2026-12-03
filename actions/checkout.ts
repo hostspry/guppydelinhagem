@@ -63,10 +63,11 @@ import {
 } from "@/lib/generated/prisma/enums";
 import type { Prisma, OrderStatus } from "@/lib/generated/prisma/client";
 import { randomBytes } from "node:crypto";
-import { headers } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { rateLimit, clientIp } from "@/lib/rate-limit";
 import { semanaDaChave, semanasDisponiveis } from "@/lib/semana-envio";
 import { identificarVisitante } from "@/lib/rastreio/identificar";
+import { COOKIE_VISITANTE } from "@/lib/rastreio/servidor";
 
 /**
  * Freio das ações públicas do checkout.
@@ -1359,6 +1360,9 @@ export async function registrarLeadCheckout(input: {
   nome?: string;
   email?: string;
   telefone?: string;
+  /** Carrinho atual. Só ids e quantidades: nome e preço saem do banco. */
+  itens?: CheckoutFormInput["itens"];
+  cupom?: string | null;
 }): Promise<{ ok: boolean }> {
   // Lead é gravação silenciosa disparada enquanto o cliente digita: sem trava,
   // um script enche a tabela e o cron de abandono manda mensagem à toa.
@@ -1372,6 +1376,9 @@ export async function registrarLeadCheckout(input: {
     const emailOk = !!email && email.includes("@") && email.length > 4;
     const telOk = !!telefone && telefone.length >= 10;
     if (!emailOk && !telOk) return { ok: false };
+
+    const carrinho = await carrinhoDoLead(input.itens, input.cupom);
+    const visitanteId = await visitanteDoNavegador();
 
     const existente = await prisma.leadCheckout.findFirst({
       where: {
@@ -1391,15 +1398,74 @@ export async function registrarLeadCheckout(input: {
           ...(nome ? { nome } : {}),
           ...(email ? { email } : {}),
           ...(telefone ? { telefone } : {}),
+          ...(carrinho ? { itens: carrinho.itens, valor: carrinho.valor } : {}),
+          ...(visitanteId ? { visitanteId } : {}),
+          // Voltou ao checkout depois de dispensado: é um abandono novo.
+          dispensadoEm: null,
         },
       });
     } else {
-      await prisma.leadCheckout.create({ data: { nome, email, telefone } });
+      await prisma.leadCheckout.create({
+        data: {
+          nome,
+          email,
+          telefone,
+          visitanteId,
+          ...(carrinho ? { itens: carrinho.itens, valor: carrinho.valor } : {}),
+        },
+      });
     }
     return { ok: true };
   } catch (e) {
     console.error("[checkout] registrarLeadCheckout", e);
     return { ok: false };
+  }
+}
+
+export type ItemLeadCheckout = {
+  produtoId: string;
+  nome: string;
+  quantidade: number;
+  precoPix: number;
+};
+
+/**
+ * Carrinho do lead com nome e preço do banco (o client só manda ids e
+ * quantidades). Mesmo preço que o resumo do checkout mostra: Pix efetivo, com
+ * campanha e cupom. Null se o carrinho vier vazio ou com item que sumiu.
+ */
+async function carrinhoDoLead(
+  itens: CheckoutFormInput["itens"] | undefined,
+  cupom: string | null | undefined,
+): Promise<{ itens: ItemLeadCheckout[]; valor: number } | null> {
+  if (!itens?.length) return null;
+  try {
+    const parsed = checkoutBaseSchema.shape.itens.safeParse(itens);
+    if (!parsed.success) return null;
+    const prec = await precificarItens(parsed.data);
+    if (!prec.ok) return null;
+    const desc = await resolverDescontosPorItem(prec.itens, cupom);
+    const linhas: ItemLeadCheckout[] = prec.itens.map((it, i) => ({
+      produtoId: it.productId,
+      nome: it.nomeProduto,
+      quantidade: it.quantidade,
+      precoPix: round2(Math.max(0, it.precoPix - desc[i].descontoPixUnit)),
+    }));
+    const valor = round2(linhas.reduce((s, l) => s + l.precoPix * l.quantidade, 0));
+    return { itens: linhas, valor };
+  } catch (e) {
+    console.error("[checkout] carrinho do lead", e);
+    return null;
+  }
+}
+
+/** Visitante do rastreio deste navegador, para ligar o abandono à jornada. */
+async function visitanteDoNavegador(): Promise<string | null> {
+  try {
+    const jar = await cookies();
+    return jar.get(COOKIE_VISITANTE)?.value ?? null;
+  } catch {
+    return null;
   }
 }
 

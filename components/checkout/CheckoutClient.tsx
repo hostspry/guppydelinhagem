@@ -255,13 +255,16 @@ export default function CheckoutClient({
     const emailOk = email.includes("@") && email.length > 4;
     const telOk = telefone.length >= 10;
     if (!emailOk && !telOk) return;
-    const chave = `${email}|${telefone}`;
-    if (chave === leadRef.current) return; // já capturado com esse contato
+    // O carrinho entra na chave: mudou o carrinho, o abandono precisa do valor novo.
+    const chave = `${email}|${telefone}|${itensKey}|${cupom ?? ""}`;
+    if (chave === leadRef.current) return; // já capturado com esse contato e carrinho
     leadRef.current = chave;
     void registrarLeadCheckout({
       nome: (getValues("nome") ?? "").trim(),
       email,
       telefone,
+      itens: itensPedido(),
+      cupom,
     });
   }
 
@@ -567,6 +570,14 @@ export default function CheckoutClient({
       ativo = false;
     };
     // itensKey resume ids+composição+qtd; cupom = código secreto aplicado.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [itensKey, cupom]);
+
+  // Contato já salvo e o carrinho mudou: atualiza o abandono com o carrinho novo.
+  useEffect(() => {
+    if (!leadRef.current || items.length === 0) return;
+    capturarLead();
+    // capturarLead lê o formulário na hora; só o carrinho dispara aqui.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [itensKey, cupom]);
 

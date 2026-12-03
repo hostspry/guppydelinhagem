@@ -4,8 +4,10 @@ import {
   listPedidos,
   cancelarPedidosAguardandoExpirados,
 } from "@/lib/queries/pedidos";
+import { listAbandonos, contarAbandonos } from "@/lib/queries/abandonos";
 import { PageHeader } from "@/components/admin/PageHeader";
 import PedidosTabela from "@/components/admin/PedidosTabela";
+import AbandonosLista from "@/components/admin/AbandonosLista";
 import { STATUS_PEDIDO } from "@/lib/pedido-status";
 import type { OrderStatus, TipoEntrega } from "@/lib/generated/prisma/client";
 
@@ -15,6 +17,7 @@ type Props = {
     q?: string;
     entrega?: string;
     transporte?: string;
+    aba?: string;
   }>;
 };
 
@@ -63,11 +66,68 @@ export default async function PedidosPage({ searchParams }: Props) {
       ? (sp.transporte as Transporte)
       : undefined;
 
+  const verAbandonos = sp.aba === "abandonos";
+
   // Varredura oportunista: cancela AGUARDANDO órfãos > 24h sem pagamento
   // aprovado/em-análise. Resiliente — não quebra a lista se falhar.
   await cancelarPedidosAguardandoExpirados().catch(() => 0);
 
-  const pedidos = await listPedidos({ status, q, entrega, transporte });
+  const [pedidos, abandonos, qtdAbandonos] = await Promise.all([
+    verAbandonos ? Promise.resolve([]) : listPedidos({ status, q, entrega, transporte }),
+    verAbandonos ? listAbandonos() : Promise.resolve([]),
+    contarAbandonos().catch(() => 0),
+  ]);
+
+  // Aba dos abandonos: quem deu o contato no checkout e não fechou o pedido.
+  const abaAbandonos = (
+    <div className="flex flex-wrap gap-1.5 mb-3">
+      <Link
+        href="/admin/pedidos"
+        className={`px-3 py-1 rounded-full text-xs font-medium border ${
+          !verAbandonos
+            ? "bg-[#07366A] text-white border-[#07366A]"
+            : "bg-white text-gray-600 border-gray-300 hover:border-[#07366A]"
+        }`}
+      >
+        Pedidos
+      </Link>
+      <Link
+        href="/admin/pedidos?aba=abandonos"
+        className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium border ${
+          verAbandonos
+            ? "bg-amber-600 text-white border-amber-600"
+            : qtdAbandonos > 0
+              ? "bg-amber-50 text-amber-800 border-amber-300 hover:border-amber-600"
+              : "bg-white text-gray-600 border-gray-300 hover:border-[#07366A]"
+        }`}
+      >
+        Checkout abandonado
+        {qtdAbandonos > 0 && (
+          <span
+            className={`min-w-5 px-1.5 rounded-full text-[11px] leading-5 text-center ${
+              verAbandonos ? "bg-white/25" : "bg-amber-600 text-white"
+            }`}
+          >
+            {qtdAbandonos}
+          </span>
+        )}
+      </Link>
+    </div>
+  );
+
+  if (verAbandonos) {
+    return (
+      <div>
+        <PageHeader
+          title="Pedidos"
+          description="Checkouts abandonados: deram o contato e não fecharam o pedido."
+          breadcrumb={[{ label: "Admin", href: "/admin" }, { label: "Pedidos" }]}
+        />
+        {abaAbandonos}
+        <AbandonosLista abandonos={abandonos} />
+      </div>
+    );
+  }
 
   return (
     <div>
@@ -94,6 +154,8 @@ export default async function PedidosPage({ searchParams }: Props) {
           </div>
         }
       />
+
+      {abaAbandonos}
 
       {/* Filtro por status (preserva a busca e o tipo de entrega) */}
       <div className="flex flex-wrap gap-1.5 mb-3">

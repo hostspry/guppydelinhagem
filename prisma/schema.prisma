@@ -1153,9 +1153,24 @@ model LeadCheckout {
   notificadoEm DateTime?
   convertido   Boolean   @default(false)
 
+  /// Carrinho no momento em que a pessoa deu o contato, com nome e preço do
+  /// banco: [{ produtoId, nome, quantidade, precoPix }]. Sem isso o aviso de
+  /// abandono dizia quem era, mas não o que ela queria comprar nem quanto valia.
+  itens        Json?
+  /// Subtotal no Pix, já com campanha e cupom. Não inclui frete: no momento do
+  /// contato o CEP quase nunca foi preenchido ainda.
+  valor        Decimal?  @db.Decimal(10, 2)
+  /// Navegador de onde veio (cookie do rastreio). Liga o abandono à jornada em
+  /// /admin/visitantes. Sem relação de propósito: a jornada pode ser apagada e o
+  /// abandono continua valendo.
+  visitanteId  String?
+  /// O dono tirou da lista de abandonos (já falou com a pessoa, ou não vale insistir).
+  dispensadoEm DateTime?
+
   @@index([convertido, notificadoEm])
   @@index([email])
   @@index([telefone])
+  @@index([convertido, dispensadoEm, capturadoEm])
 }
 
 // ─────────────────────────────────────────────

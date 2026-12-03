@@ -352,7 +352,13 @@ export async function notificarEtiquetaCancelada(
 
 // ── Checkout abandonado (🕐) — leads que preencheram contato e não pagaram ─────
 export async function notificarLeadsAbandonados(
-  leads: { nome: string | null; telefone: string | null; email: string | null }[],
+  leads: {
+    nome: string | null;
+    telefone: string | null;
+    email: string | null;
+    itens: { nome: string; quantidade: number }[] | null;
+    valor: number | null;
+  }[],
 ): Promise<void> {
   if (leads.length === 0) return;
   const linhas = leads
@@ -363,14 +369,19 @@ export async function notificarLeadsAbandonados(
         ? ` · <a href="https://wa.me/${d.startsWith("55") ? d : `55${d}`}">${escapeHtml(l.telefone as string)}</a>`
         : "";
       const email = l.email ? ` · ${escapeHtml(l.email)}` : "";
-      return `• <b>${nome}</b>${tel}${email}`;
+      const itens = l.itens?.length
+        ? `\n  🛒 ${l.itens.map((i) => `${i.quantidade}× ${escapeHtml(i.nome)}`).join(", ")}`
+        : "";
+      const valor = l.valor != null ? `\n  💰 ${formatBRL(l.valor)} no Pix, sem frete` : "";
+      return `• <b>${nome}</b>${tel}${email}${itens}${valor}`;
     })
     .join("\n");
   await enviarSeguro(
     () =>
       `🕐 <b>Checkout abandonado (${leads.length})</b>\n\n` +
       `Preencheram o contato e não finalizaram:\n${linhas}\n\n` +
-      `💡 Um toque no WhatsApp pode fechar a venda.`,
+      `💡 Um toque no WhatsApp pode fechar a venda.\n` +
+      `<a href="${LINK_ADMIN}?aba=abandonos">ver abandonos em Pedidos</a>`,
   );
 }
 
